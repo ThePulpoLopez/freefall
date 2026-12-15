@@ -114,5 +114,9 @@ def pick_display(index: int = 0) -> DisplayGeometry:
         raise RuntimeError("no active display: the screen is asleep or locked, wake it and retry")
     if index > 0:
         return displays[min(index, len(displays)) - 1]
+    if IS_WINDOWS:
+        # Windows opens Start, search and new apps on the main monitor, whatever
+        # the pointer is over: watch that one so the model sees what it opened.
+        return displays[0]
     x, y = cursor_position()
     return display_at(x, y, displays) or displays[0]

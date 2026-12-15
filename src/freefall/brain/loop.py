@@ -692,8 +692,11 @@ class Brain:
     async def _run(self, task: str) -> RunResult:
         self.task = task
         start = self.clock.now()
-        if self.tasks.active() is None:
-            self.tasks.add(task, activate=True)
+        active = self.tasks.active()
+        if active is None or active.title != task:
+            # The task asked for now comes first; one left active by an earlier run must not take over.
+            active = self.tasks.add(task, activate=True)
+        self._run_task_id = active.id
         first = await self.ring.wait_first(timeout=5.0)
         if first is None:
             return RunResult("error", error="no frames captured (Screen Recording permission?)")
@@ -803,6 +806,10 @@ class Brain:
         for t in self.timings:
             self._log("timing", **t.to_dict())
         self._log("run_done", status=result.status, summary=result.summary, turns=turn, commands=result.commands, error=result.error)
+        if result.status == "done" and getattr(self, "_run_task_id", None) is not None:
+            current = self.tasks.get(self._run_task_id)
+            if current is not None and current.status == "active":
+                self.tasks.done(current.id)  # finished: not carried into the next run
         return result
 
 

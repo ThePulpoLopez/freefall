@@ -241,6 +241,13 @@ def parse_line(line: str, *, width: int | None = None, height: int | None = None
     s = _clean(line)
     if not s or s.startswith("#") or s.startswith("//"):
         return None
+    # A bare key or shortcut on its own line ("win", "win+r", "ctrl+c") means
+    # press it. Dropping it as prose would send the next typing to the wrong window.
+    bare = s.strip("`").strip()
+    if bare and " " not in bare and bare.lower() not in VERBS and ("+" in bare or len(bare) > 1):
+        combo = parse_combo(bare)
+        if combo is not None:
+            return Command("press", {"keys": combo}, f"press {bare.lower()}", index, source=s)
     m = re.match(r"([A-Za-z_]+)\b(.*)$", s)
     if not m:
         return None

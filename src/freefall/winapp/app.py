@@ -113,7 +113,7 @@ class SettingsDialog(tk.Toplevel):
         ttk.Label(frm, text="Screen").grid(row=7, column=0, sticky="w", **pad)
         self.display = tk.IntVar(value=int(s.get("display", 0) or 0))
         ttk.Spinbox(frm, from_=0, to=8, textvariable=self.display, width=5).grid(row=7, column=1, sticky="w", **pad)
-        ttk.Label(frm, foreground="#666", text="0 = the screen under the pointer, 1 = main, 2+ = others.").grid(
+        ttk.Label(frm, foreground="#666", text="0 or 1 = main screen (where Start and new apps open), 2+ = others.").grid(
             row=8, column=1, sticky="w", padx=10)
 
         ttk.Label(frm, text="Push to talk").grid(row=9, column=0, sticky="w", **pad)
@@ -253,9 +253,12 @@ class FreefallApp:
         top.pack(fill="x")
         self.mode = tk.Label(top, font=("Segoe UI", 9, "bold"), padx=8, pady=2)
         self.mode.pack(side="left")
+        self.mode.bind("<Button-1>", lambda e: self.set_live(not self.settings.get("live")))
         self.model_label = ttk.Label(top, foreground="#555")
         self.model_label.pack(side="left", padx=8)
         ttk.Button(top, text="Settings", command=self.open_settings).pack(side="right")
+        self.live_btn = ttk.Button(top, command=lambda: self.set_live(not self.settings.get("live")))
+        self.live_btn.pack(side="right", padx=(0, 6))
 
         row = ttk.Frame(self.root, padding=(12, 4))
         row.pack(fill="x")
@@ -288,7 +291,8 @@ class FreefallApp:
     def _refresh_header(self) -> None:
         live = self.settings.get("live")
         self.mode.config(text="LIVE" if live else "DRY RUN", bg=ACCENT if live else "#e8eaed",
-                         fg="white" if live else "#333")
+                         fg="white" if live else "#333", cursor="hand2")
+        self.live_btn.config(text="Back to dry run" if live else "Turn on live (act for real)")
         try:
             spec = provider_spec(self.settings)
         except ValueError as exc:
@@ -390,6 +394,9 @@ class FreefallApp:
 
     def _exited(self, code: int, voice_file: str | None) -> None:
         self.write(f"(task ended, exit code {code})", "dim")
+        if code == 0 and not self.settings.get("live"):
+            self.write("That was a DRY RUN: nothing was clicked or typed. To let Freefall act for real, press "
+                       "\"Turn on live\" at the top (Esc twice stops it at any time).", "warn")
         self.run_btn.state(["!disabled"])
         self.stop_btn.state(["disabled"])
         if voice_file:
