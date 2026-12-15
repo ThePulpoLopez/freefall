@@ -14,6 +14,20 @@ def test_a_bare_shortcut_line_is_a_key_press():
         assert parse_line(prose) is None, prose
 
 
+def test_recordings_become_16k_mono_for_speech_to_text():
+    import numpy as np
+    import pytest
+
+    pytest.importorskip("sounddevice")
+    from freefall.winapp.mic import Recorder
+
+    rec = Recorder.__new__(Recorder)  # no device needed
+    rec.rate = 48000
+    rec.chunks = [np.full(48000, 0.5, dtype=np.float32)]
+    pcm = np.frombuffer(rec.pcm16k(), dtype=np.int16)
+    assert len(pcm) == 16000 and abs(int(pcm[100]) - 16383) <= 1
+
+
 def test_a_task_left_active_by_an_earlier_run_does_not_take_over():
     import asyncio
 

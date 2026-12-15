@@ -16,6 +16,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
@@ -123,12 +124,88 @@ class SettingsDialog(tk.Toplevel):
                                                "(Whisper): no key, the audio never leaves it.").grid(
             row=10, column=1, sticky="w", padx=10)
 
+        # Microphone: pick one by name, test it (record, hear it back, see what Whisper understood).
+        ttk.Label(frm, text="Microphone").grid(row=11, column=0, sticky="w", **pad)
+        self.mic = tk.StringVar()
+        self.mic_box = ttk.Combobox(frm, textvariable=self.mic, state="readonly", width=52)
+        self.mic_box.grid(row=11, column=1, sticky="w", **pad)
+        self.test_btn = ttk.Button(frm, text="Test", command=self._test_mic)
+        self.test_btn.grid(row=11, column=2, padx=(0, 10))
+        self.level = ttk.Progressbar(frm, maximum=1.0, length=280)
+        self.level.grid(row=12, column=1, sticky="w", padx=10)
+        self.mic_hint = ttk.Label(frm, foreground="#666", wraplength=420, justify="left",
+                                  text="Test records 4 seconds, plays them back, and shows what was understood.")
+        self.mic_hint.grid(row=13, column=1, sticky="w", padx=10)
+        self._fill_mics(s.get("mic", ""))
+
         btns = ttk.Frame(frm)
-        btns.grid(row=12, column=0, columnspan=3, sticky="e", pady=(12, 0))
+        btns.grid(row=14, column=0, columnspan=3, sticky="e", pady=(12, 0))
         ttk.Button(btns, text="Cancel", command=self.destroy).pack(side="right", padx=4)
         ttk.Button(btns, text="Save", command=self._save).pack(side="right", padx=4)
         self._refresh()
         self.after(50, lambda: hide_from_capture(self))
+
+    def _fill_mics(self, saved: str) -> None:
+        try:
+            from . import mic
+
+            names = mic.list_mics()
+            default = mic.default_mic()
+        except Exception as exc:
+            names, default = [], ""
+            self.mic_hint.config(text=f"No microphones: {exc}")
+        self._default_label = f"Windows default ({default or 'none'})"
+        self.mic_box.config(values=[self._default_label] + names)
+        self.mic.set(saved if saved in names else self._default_label)
+        if saved and saved not in names:
+            self.mic_hint.config(text=f"{saved!r} is not connected now: using the Windows default.")
+
+    def _chosen_mic(self) -> str:
+        return "" if self.mic.get() == self._default_label else self.mic.get()
+
+    def _test_mic(self) -> None:
+        from . import mic
+
+        name = self._chosen_mic()
+        self.test_btn.state(["disabled"])
+        self.mic_hint.config(text="Recording 4 seconds: say something...")
+        state = {"rec": None, "done": False}
+
+        def work():
+            try:
+                with mic.Recorder(name) as rec:
+                    state["rec"] = rec
+                    time.sleep(4.0)
+                audio = rec.audio()
+                peak = float(abs(audio).max()) if len(audio) else 0.0
+                self.app.later(lambda: self.winfo_exists() and self.mic_hint.config(
+                    text="Playing it back..." if peak > 0.01 else "Playing it back... (very quiet: is this the right microphone?)"))
+                mic.play(audio, rec.rate)
+                from ..audio import local_whisper
+
+                heard = local_whisper.transcribe_pcm(rec.pcm16k(), mic.RATE) if peak > 0.01 else ""
+                msg = f"Understood: “{heard}”" if heard else "Nothing was understood. Try another microphone or speak closer."
+            except Exception as exc:
+                msg = f"Microphone error: {exc}"
+            state["done"] = True
+
+            def show():
+                if self.winfo_exists():
+                    self.mic_hint.config(text=msg)
+                    self.test_btn.state(["!disabled"])
+                    self.level["value"] = 0
+
+            self.app.later(show)
+
+        def meter():
+            if not self.winfo_exists() or state["done"]:
+                return
+            rec = state["rec"]
+            self.level["value"] = rec.level if rec is not None else 0
+            self.after(50, meter)
+
+        threading.Thread(target=work, daemon=True).start()
+        meter()
 
     def _provider(self) -> str:
         label = self.provider.get()
@@ -198,7 +275,7 @@ class SettingsDialog(tk.Toplevel):
         p = self._provider()
         s = dict(self.app.settings)
         s.update(provider=p, model=self.model.get().strip(), display=int(self.display.get() or 0),
-                 hotkey=self.hotkey.get().strip() or "ctrl+space")
+                 hotkey=self.hotkey.get().strip() or "ctrl+space", mic=self._chosen_mic())
         try:
             provider_spec(s)
             from .ptt import parse_hotkey
@@ -338,7 +415,8 @@ class FreefallApp:
         SettingsDialog(self)
 
     def apply_settings(self, s: dict) -> None:
-        hotkey_changed = s.get("hotkey") != self.settings.get("hotkey")
+        hotkey_changed = (s.get("hotkey") != self.settings.get("hotkey")
+                          or s.get("mic", "") != self.settings.get("mic", ""))
         self.settings = s
         save_settings({k: v for k, v in s.items() if k != "live"})
         self._refresh_header()
@@ -448,8 +526,10 @@ class FreefallApp:
             self.ptt.stop()
         hotkey = self.settings.get("hotkey", "ctrl+space")
         try:
-            self.ptt = PushToTalk(hotkey, on_start=lambda: self.later(lambda: self.write("listening...", "dim")),
-                                  on_audio=lambda path: self.later(lambda: self._heard(path))).start()
+            mic_name = self.settings.get("mic", "") or "Windows default microphone"
+            self.ptt = PushToTalk(hotkey, on_start=lambda: self.later(lambda: self.write(f"listening ({mic_name})...", "dim")),
+                                  on_audio=lambda path: self.later(lambda: self._heard(path)),
+                                  mic=self.settings.get("mic", "")).start()
         except ValueError as exc:
             self.write(f"Push to talk off: {exc}", "warn")
             return

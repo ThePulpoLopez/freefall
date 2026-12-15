@@ -3,7 +3,8 @@
 RegisterHotKey catches the press (and keeps the space out of the focused
 app); the release is read with GetAsyncKeyState. The recording goes to a
 16 kHz mono WAV with a short silence tail so voice-activity detection closes
-the utterance, and the tray runs it with `freefall run --voice-file`.
+the utterance; the tray turns it into text. The microphone is the one chosen
+in Settings (mic.py), or the Windows default.
 """
 from __future__ import annotations
 
@@ -42,9 +43,11 @@ def parse_hotkey(text: str) -> tuple[int, int]:
 
 
 class PushToTalk:
-    def __init__(self, hotkey: str, on_start: Callable[[], None], on_audio: Callable[[str | None], None]):
+    def __init__(self, hotkey: str, on_start: Callable[[], None], on_audio: Callable[[str | None], None],
+                 mic: str = ""):
         self.mods, self.vk = parse_hotkey(hotkey)
         self.hotkey = hotkey
+        self.mic = mic  # device name; "" = the Windows default
         self.on_start, self.on_audio = on_start, on_audio
         self.error: str | None = None
         self._tid: int | None = None
@@ -76,17 +79,15 @@ class PushToTalk:
 
     def _record(self) -> None:
         try:
-            import sounddevice as sd
+            from .mic import Recorder
         except Exception:
             self.error = "voice needs sounddevice: .venv\\Scripts\\pip install sounddevice"
             self.on_audio(None)
             return
         self.on_start()
-        chunks: list[bytes] = []
         started = time.time()
         try:
-            with sd.RawInputStream(samplerate=RATE, channels=1, dtype="int16",
-                                   callback=lambda data, *_: chunks.append(bytes(data))):
+            with Recorder(self.mic) as rec:
                 while user32.GetAsyncKeyState(self.vk) & 0x8000 and time.time() - started < 60:
                     time.sleep(0.02)
         except Exception as exc:
@@ -96,7 +97,7 @@ class PushToTalk:
         if time.time() - started < 0.3:
             self.on_audio(None)  # a tap, not speech
             return
-        pcm = b"".join(chunks) + b"\x00\x00" * (RATE * 8 // 10)  # 0.8 s silence closes the utterance
+        pcm = rec.pcm16k() + b"\x00\x00" * (RATE * 8 // 10)  # 0.8 s silence closes the utterance
         fd, path = tempfile.mkstemp(prefix="freefall-ptt-", suffix=".wav")
         with open(fd, "wb") as fh, wave.open(fh, "wb") as w:
             w.setnchannels(1)
