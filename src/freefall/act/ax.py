@@ -1,11 +1,14 @@
 """Accessibility (AX) helpers: read the element under a point, press it.
 
-Reading needs the Accessibility permission. All calls fail soft (return None)
+macOS: AXUIElement, needs the Accessibility permission. Windows: UI
+Automation (win_uia.py), no permission. All calls fail soft (return None)
 so the agent keeps working from pixels when AX is unavailable.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+
+from ..osplatform import IS_WINDOWS
 
 
 @dataclass
@@ -58,6 +61,12 @@ def _describe(AS, elem) -> AXElement:
 
 def element_chain(gx: float, gy: float, depth: int = 4) -> list[AXElement]:
     """The element at a global point plus up to `depth` ancestors."""
+    if IS_WINDOWS:
+        try:
+            from . import win_uia
+        except Exception:
+            return []
+        return win_uia.element_chain(gx, gy, depth, AXElement)
     try:
         import ApplicationServices as AS
     except Exception:
@@ -84,6 +93,12 @@ def element_chain(gx: float, gy: float, depth: int = 4) -> list[AXElement]:
 
 def press(element: AXElement) -> bool:
     """AXPress the element (live mode only). True on success."""
+    if IS_WINDOWS:
+        try:
+            from . import win_uia
+        except Exception:
+            return False
+        return win_uia.press(element.ref)
     try:
         import ApplicationServices as AS
 
@@ -93,6 +108,12 @@ def press(element: AXElement) -> bool:
 
 
 def is_trusted() -> bool:
+    if IS_WINDOWS:  # UI Automation needs no permission; True when it loads
+        try:
+            from . import win_uia
+        except Exception:
+            return False
+        return win_uia.available()
     try:
         import ApplicationServices as AS
 

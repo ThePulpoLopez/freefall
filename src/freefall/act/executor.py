@@ -69,7 +69,13 @@ class Executor:
                 res.error = "stopped by kill switch"
                 break
             if ev.kind == "sleep":
-                await asyncio.sleep(ev.ms / 1000.0)
+                # In slices, so Esc twice (or the app's Stop) ends a long wait at once.
+                end = asyncio.get_running_loop().time() + ev.ms / 1000.0
+                while not self.killswitch.stopped:
+                    left = end - asyncio.get_running_loop().time()
+                    if left <= 0:
+                        break
+                    await asyncio.sleep(min(left, 0.05))
                 continue
             if self.live and prev is not None and prev.kind == "mouse_move" and ev.kind == "mouse_down":
                 await asyncio.sleep(0.015)  # let the target see hover before the press

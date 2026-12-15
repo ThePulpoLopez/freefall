@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import __version__
 from .config import Config, ConfigError, load_config, split_spec
+from .osplatform import IS_WINDOWS, MACHINE
 
 DEFAULT_PING_MODELS = {
     "openai": "openai:gpt-6-luna",
@@ -70,7 +71,49 @@ def _vendor_has_key(cfg: Config, spec: str) -> bool:
 
 
 # ---------------------------------------------------------------------- doctor
+def _windows_mic_status() -> str:
+    """Windows privacy switch for desktop apps' microphone access (read only)."""
+    import winreg
+
+    base = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone"
+    try:
+        for hive, sub in ((winreg.HKEY_LOCAL_MACHINE, base), (winreg.HKEY_CURRENT_USER, base),
+                          (winreg.HKEY_CURRENT_USER, base + r"\NonPackaged")):
+            with winreg.OpenKey(hive, sub) as k:
+                if winreg.QueryValueEx(k, "Value")[0] == "Deny":
+                    return "DENIED"
+        return "ok"
+    except OSError:
+        return "not asked yet"
+
+
+def _perm_checks_windows() -> list[tuple[str, str, str]]:
+    rows = []
+    try:
+        from .capture.backends import make_backend
+        from .capture.displays import pick_display
+
+        make_backend("mss").grab(pick_display(0), 64)
+        rows.append(("Screen capture", "ok", "capture"))
+    except Exception as exc:
+        rows.append(("Screen capture", f"ERROR {type(exc).__name__}", "capture (is the screen locked?)"))
+    try:
+        from .act import win32  # noqa: F401
+
+        rows.append(("Post events", "ok", "--live injection (not into apps run as administrator)"))
+    except Exception as exc:
+        rows.append(("Post events", f"ERROR {exc}", "--live injection"))
+    rows.append(("Input hooks", "ok", "user-input interrupt, Esc x2"))
+    from .act.ax import is_trusted
+
+    rows.append(("UI Automation", "ok" if is_trusted() else "MISSING (pip install comtypes)", "element inspect"))
+    rows.append(("Microphone", _windows_mic_status(), "--voice"))
+    return rows
+
+
 def _perm_checks() -> list[tuple[str, str, str]]:
+    if IS_WINDOWS:
+        return _perm_checks_windows()
     rows = []
     try:
         import Quartz as Q
@@ -179,6 +222,9 @@ APP_PROVIDERS = {"openrouter": "openrouter", "openai": "openai", "anthropic": "a
 # Set by Freefall.app on the brain it starts: the key env var names it supplied
 # from the Keychain (names only, never values). Present = the app started us.
 APP_KEYS_ENV = "FREEFALL_APP_KEYS"
+APP_NAME = "the Freefall tray app" if IS_WINDOWS else "Freefall.app"
+KEY_STORE = "Windows Credential Manager" if IS_WINDOWS else "Keychain"
+APP_SETTINGS = "Freefall (tray icon) > Settings" if IS_WINDOWS else "Freefall > Settings > Models"
 
 
 def app_keychain_service() -> str:
@@ -199,7 +245,17 @@ def app_selection(run=_run_quiet) -> tuple[str | None, bool | None]:
 
     Reads the app's settings and asks the Keychain whether an item exists
     (`security find-generic-password` without -g/-w: attributes only, the key
-    is never read or printed, and there is no prompt)."""
+    is never read or printed, and there is no prompt).
+
+    Windows: the tray app's settings file and Windows Credential Manager."""
+    if IS_WINDOWS and run is _run_quiet:
+        from .winstore import load_settings, secret_exists, settings_path
+
+        name = load_settings().get("provider") if settings_path().exists() else None
+        if not name:
+            return None, None
+        account = KEY_ENV_FOR.get(APP_PROVIDERS.get(name.lower(), ""))
+        return name, (None if account is None else secret_exists(account))
     r = run(["/usr/bin/defaults", "read", APP_ID, "provider"])
     if r is None or r.returncode != 0 or not r.stdout.strip():
         return None, None
@@ -225,15 +281,15 @@ def selected_key_report(cfg: Config, app_provider: str | None, app_key_saved: bo
     if app_provider:
         account = KEY_ENV_FOR.get(APP_PROVIDERS.get(app_provider.lower(), ""))
         if account is None:
-            lines.append(f"Freefall.app uses {app_provider}, which needs no key.")
+            lines.append(f"{APP_NAME} uses {app_provider}, which needs no key.")
         elif app_key_saved:
-            lines.append(f"Freefall.app uses {app_provider}. Its key {account} is saved in the Keychain and goes "
+            lines.append(f"{APP_NAME} uses {app_provider}. Its key {account} is saved in the {KEY_STORE} and goes "
                          "only to the brain the app starts. A brain you start here reads this terminal instead.")
         elif app_key_saved is False:
-            lines.append(f"Freefall.app uses {app_provider}, but no {account} is saved in the app yet. "
-                         "Paste it in Freefall > Settings > Models.")
+            lines.append(f"{APP_NAME} uses {app_provider}, but no {account} is saved in the app yet. "
+                         f"Paste it in {APP_SETTINGS}.")
         else:
-            lines.append(f"Freefall.app uses {app_provider}; could not check the Keychain for {account}.")
+            lines.append(f"{APP_NAME} uses {app_provider}; could not check the {KEY_STORE} for {account}.")
     return lines
 PERM_PANES = {
     "Screen Recording": ("Privacy_ScreenCapture", "Screen & System Audio Recording",
@@ -259,12 +315,21 @@ def doctor_fixes(perms: list[tuple[str, str, str]], key_vendors: set[str], local
     """Plain-word fixes for what `doctor` found. Empty list = nothing to fix."""
     fixes: list[str] = []
     for name, status, _why in perms:
+        if name == "Microphone" and IS_WINDOWS:
+            if status == "DENIED":
+                fixes.append("Microphone access is off for desktop apps. Only needed for --voice. Turn on "
+                             "Settings > Privacy & security > Microphone > Let desktop apps access your microphone. "
+                             "Shortcut: start ms-settings:privacy-microphone")
+            continue
         if name == "Microphone":
             if status == "DENIED":
                 fixes.append(f"Microphone is blocked for {host_app}. Only needed for --voice. Turn it on in "
                              "System Settings > Privacy & Security > Microphone, then restart the app.")
             continue
         if status == "ok" or name not in PERM_PANES:
+            if IS_WINDOWS and status != "ok" and name == "UI Automation":
+                fixes.append("UI Automation is unavailable, so Freefall reads only pixels. Install it: "
+                             ".venv\\Scripts\\pip install comtypes")
             continue
         pane, label, effect = PERM_PANES[name]
         fixes.append(f"{name} is off, so {effect} Open System Settings > Privacy & Security > {label}, turn on "
@@ -273,17 +338,19 @@ def doctor_fixes(perms: list[tuple[str, str, str]], key_vendors: set[str], local
     vendor, _ = split_spec(cfg.provider)
     usable = bool(key_vendors) or bool(local_up)
     if not usable:
+        setkey = "$env:OPENROUTER_API_KEY='...'" if IS_WINDOWS else "export OPENROUTER_API_KEY=..."
         fixes.append("No model is reachable: no API key in the environment and no local server running. Pick one: "
-                     "export OPENROUTER_API_KEY=... (one key, many models), or start Ollama (ollama serve). "
-                     "Using the app instead? Paste the key in Freefall.app > Settings > Models; the app hands it "
+                     f"{setkey} (one key, many models), or start Ollama (ollama serve). "
+                     f"Using the app instead? Paste the key in {APP_SETTINGS}; the app hands it "
                      "only to the brain it starts, not to this terminal. To try it with no model at all: "
                      "freefall run --provider fake:demo --text hi")
     elif not _vendor_has_key(cfg, cfg.provider):
         env = KEY_ENV_FOR.get(vendor, f"the {vendor} key")
         alt = next((DEFAULT_PING_MODELS[v] for v in DEFAULT_PING_MODELS if v in key_vendors), None)
         hint = f", or use a model you have a key for: --provider {alt}" if alt else ""
+        how = f"Set it: $env:{env}='...'" if IS_WINDOWS else f"Export {env}=..."
         fixes.append(f"The configured model {cfg.provider} needs {env}, which is not set. "
-                     f"Export {env}=...{hint}.")
+                     f"{how}{hint}.")
     return fixes
 
 
@@ -361,7 +428,8 @@ def cmd_doctor(args) -> int:
         print(line)
     brain_up = _port_open("127.0.0.1", 8765)
     print("Brain on 127.0.0.1:8765: " + ("running" if brain_up else
-          "not running (Freefall.app starts one by itself; by hand: freefall serve)"))
+          f"not running ({'the Freefall tray app runs tasks itself' if IS_WINDOWS else 'Freefall.app starts one by itself'}"
+          "; by hand: freefall serve)"))
     if args.ping:
         print("\nPing (tiny text request, a fraction of a cent each):")
         specs = args.ping_spec or [s for v, s in DEFAULT_PING_MODELS.items() if cfg.api_key(v)]
@@ -386,9 +454,29 @@ def cmd_doctor(args) -> int:
 
 
 # ------------------------------------------------------------------------- run
+def _watch_stop_file(killswitch) -> None:
+    """FREEFALL_STOP_FILE: a GUI that started us (the Windows tray app) asks us
+    to stop by creating this file. Same as Esc twice: the run ends and every
+    held key and button is released."""
+    path = os.environ.get("FREEFALL_STOP_FILE")
+    if not path:
+        return
+    import threading
+
+    def watch() -> None:
+        while not killswitch.stopped:
+            if os.path.exists(path):
+                killswitch.trigger("stopped from the Freefall app")
+                return
+            time.sleep(0.1)
+
+    threading.Thread(target=watch, name="freefall-stop-file", daemon=True).start()
+
+
 async def _run_async(args, cfg: Config) -> int:
     from .act.executor import Executor
-    from .act.quartz import DryRunBackend, QuartzBackend
+    from .act.platform_backends import input_monitor, live_backend
+    from .act.quartz import DryRunBackend
     from .brain import Brain, BrainConfig, Printer, timing_table
     from .capture.backends import make_backend
     from .capture.capturer import Capturer
@@ -436,7 +524,8 @@ async def _run_async(args, cfg: Config) -> int:
     capturer.start()
 
     killswitch = KillSwitch()
-    exec_backend = QuartzBackend() if live else DryRunBackend()
+    _watch_stop_file(killswitch)
+    exec_backend = live_backend() if live else DryRunBackend()
     executor = Executor(exec_backend, clock, killswitch, live=live)
     gate = SafetyGate(decider, threshold=cfg.risk_threshold, timeout_s=cfg.risk_timeout_s, mode=cfg.risk_check,
                       confirm=terminal_confirm, live=live)
@@ -455,9 +544,7 @@ async def _run_async(args, cfg: Config) -> int:
 
     monitor = None
     if not args.no_tap:
-        from .act.interrupt import UserInputMonitor
-
-        monitor = UserInputMonitor(
+        monitor = input_monitor(
             killswitch,
             on_user_input=(lambda kind: brain.interrupt(f"user {kind}")) if live else None,
             on_kill=lambda: out("KILL SWITCH: Esc x2, stopping"),
@@ -466,7 +553,8 @@ async def _run_async(args, cfg: Config) -> int:
         if monitor.error:
             out(f"warning: {monitor.error}; Esc x2 and user-input interruption are OFF")
             if live:
-                out("refusing --live without the input tap (needs Input Monitoring). Use --no-tap to override.")
+                need = "" if IS_WINDOWS else " (needs Input Monitoring)"
+                out(f"refusing --live without the input tap{need}. Use --no-tap to override.")
                 capturer.stop()
                 return 2
         else:
@@ -579,7 +667,7 @@ def cmd_run(args) -> int:
             return 2
         cfg.dry_run = False
         if not args.yes_live:
-            print("LIVE mode moves your mouse and types on this Mac. Esc twice stops it.")
+            print(f"LIVE mode moves your mouse and types on this {MACHINE}. Esc twice stops it.")
             try:
                 answer = input("Type 'live' to continue: ")
             except EOFError:
@@ -690,7 +778,7 @@ def cmd_bench(args) -> int:
 
 # ------------------------------------------------------------------------ main
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(prog="freefall", description="Voice-and-screen computer-use agent for macOS")
+    p = argparse.ArgumentParser(prog="freefall", description="Voice-and-screen computer-use agent for macOS and Windows")
     p.add_argument("--version", action="version", version=f"freefall {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -786,7 +874,7 @@ def serve_notes(cfg: Config) -> list[str]:
     elif key_vendor is not None:
         src = cfg.api_key_source(key_vendor)
         supplied = set(filter(None, (from_app or "").split(",")))
-        where = "from Freefall.app (Keychain)" if src in supplied else "from this environment"
+        where = f"from {APP_NAME} ({KEY_STORE})" if src in supplied else "from this environment"
         notes.append(f"model {cfg.provider} uses {src}, {where}")
     return notes
 

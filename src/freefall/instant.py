@@ -149,7 +149,9 @@ def match(text: str, *, last_scroll: tuple[float, int, int] | None = None, now: 
 
     m = _ZOOM.match(low)
     if m:
-        return Intent("press", keys=("cmd", "=") if m.group(1) == "in" else ("cmd", "-"))
+        from .act.keys import PRIMARY_MOD
+
+        return Intent("press", keys=(PRIMARY_MOD, "=") if m.group(1) == "in" else (PRIMARY_MOD, "-"))
 
     if verb == "press" and rest:
         chord = re.sub(r"^(the\s+)", "", rest, flags=re.I)

@@ -4,7 +4,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, windows]
   pull_request:
   workflow_dispatch:
 
@@ -41,6 +41,24 @@ jobs:
         run: swift build
       - name: Doctor runs
         run: make doctor
+
+  windows:
+    name: Install and test (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: One-command install (brain + tray app, no shortcut)
+        run: powershell -ExecutionPolicy Bypass -File scripts\install.ps1 -NoShortcut -Dev
+      - name: Python tests
+        run: .venv\Scripts\python -m pytest -p no:cacheprovider
+      - name: Doctor and a scripted dry run
+        run: |
+          .venv\Scripts\freefall doctor
+          .venv\Scripts\freefall run --provider fake:demo --decider local --text "show me a dry run"
 
   secrets:
     name: Secret scan (gitleaks)

@@ -26,6 +26,18 @@ ALL_OK = [("Screen Recording", "ok", ""), ("Input Monitoring", "ok", ""), ("Post
           ("Accessibility", "ok", ""), ("Microphone", "ok", "")]
 
 
+@pytest.fixture(autouse=True)
+def macos_wording(monkeypatch):
+    """These tests pin the macOS app's wording (Freefall.app, Keychain, System
+    Settings); run them with it on every OS. test_windows_port.py covers Windows."""
+    import freefall.cli as cli
+
+    monkeypatch.setattr(cli, "IS_WINDOWS", False)
+    monkeypatch.setattr(cli, "APP_NAME", "Freefall.app")
+    monkeypatch.setattr(cli, "KEY_STORE", "Keychain")
+    monkeypatch.setattr(cli, "APP_SETTINGS", "Freefall > Settings > Models")
+
+
 def _clear_keys(monkeypatch):
     for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY", "CLAUDE_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
                  "OPENROUTER_API_KEY", "TYPESAFE_API_KEY"):

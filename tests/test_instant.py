@@ -5,6 +5,7 @@ import asyncio
 import json
 import socket
 import statistics
+import sys
 import time
 from contextlib import asynccontextmanager
 from io import BytesIO
@@ -16,6 +17,7 @@ from websockets.asyncio.client import unix_connect
 from websockets.asyncio.server import unix_serve
 
 from freefall import instant
+from freefall.act.keys import PRIMARY_MOD
 from freefall.commands import Command, Rejected, parse_line
 from freefall.config import Config
 from freefall.safety.gate import SafetyGate
@@ -35,8 +37,8 @@ from freefall.server.session import HEADER
         ("please scroll down.", "scroll", dict(dy=360)),
         ("next tab", "press", dict(keys=("control", "tab"))),
         ("go to the previous tab", "press", dict(keys=("control", "shift", "tab"))),
-        ("zoom in", "press", dict(keys=("cmd", "="))),
-        ("zoom out", "press", dict(keys=("cmd", "-"))),
+        ("zoom in", "press", dict(keys=(PRIMARY_MOD, "="))),
+        ("zoom out", "press", dict(keys=(PRIMARY_MOD, "-"))),
         ("press cmd+t", "press", dict(keys=("cmd", "t"))),
         ("press command shift t", "press", dict(keys=("cmd", "shift", "t"))),
         ("press return", "press", dict(keys=("return",))),
@@ -102,7 +104,7 @@ def test_plan_lines_parse_and_pass_through_the_gate():
     for text in ["scroll down", "next tab", "zoom in", "press cmd+t", "type hi", "open Safari"]:
         lines += instant.plan(instant.match(text), 640, 400)
     assert lines == [
-        "scroll 320 200 0 360", "press control+tab", "press cmd+=", "press cmd+t", 'type "hi"', 'open "Safari"',
+        "scroll 320 200 0 360", "press control+tab", f"press {PRIMARY_MOD}+=", "press cmd+t", 'type "hi"', 'open "Safari"',
     ]
     for line in lines:
         assert isinstance(parse_line(line, width=640, height=400), Command)
@@ -171,6 +173,8 @@ class NoNetwork:
     """Fails and counts any attempt to reach the network (unix sockets pass)."""
 
     def __init__(self, monkeypatch):
+        if sys.platform == "win32":
+            pytest.skip("unix-socket app transport (no asyncio unix server on Windows)")
         self.calls = []
         real_connect = socket.socket.connect
         real_connect_ex = socket.socket.connect_ex
@@ -207,6 +211,8 @@ async def client(mode="dry-run", **cfg):
     # A real provider and decider spec with no key set: instant commands must
     # not need either.
     config = Config(**{"provider": "openai:gpt-6-luna", "decider": "openai:gpt-6-luna", "stt": "fake:search", **cfg})
+    if sys.platform == "win32":
+        pytest.skip("unix-socket app transport (no asyncio unix server on Windows)")
     hub = Hub(config)
     with TemporaryDirectory(dir="/tmp") as tmp:
         path = tmp + "/ws"

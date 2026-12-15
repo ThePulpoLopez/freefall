@@ -55,6 +55,13 @@ MODIFIER_FLAGS: dict[str, int] = {
 
 MODIFIERS = frozenset(MODIFIER_FLAGS)
 
+# The app-shortcut modifier: cmd on macOS, Ctrl on Windows (where "cmd" is the
+# Windows key, also spelled "win").
+import sys as _sys  # noqa: E402
+
+PRIMARY_MOD = "control" if _sys.platform == "win32" else "cmd"
+PRIMARY_NAME = "ctrl" if _sys.platform == "win32" else "cmd"
+
 
 def normalize_key(name: str) -> str | None:
     """Return the canonical key name, or None if unknown."""

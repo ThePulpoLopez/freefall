@@ -1,6 +1,8 @@
 """Planner prompt and per-turn context."""
 from __future__ import annotations
 
+import sys
+
 from ..types import Frame
 
 SYSTEM_PROMPT = """You are Freefall, an agent that operates a macOS computer for the user by emitting short command lines. Each line is executed the moment you finish writing it, while you keep writing.
@@ -37,7 +39,30 @@ How to work:
 """
 
 
-GRID_NOTE = "coordinates are on a 0-1000 grid over the attached screenshot: 0 0 is top-left, 1000 1000 bottom-right"
+if sys.platform == "win32":
+    # Same grammar; Windows words and shortcuts. Key names: ctrl, alt, shift, win.
+    SYSTEM_PROMPT = (
+        SYSTEM_PROMPT.replace("operates a macOS computer", "operates a Windows computer")
+        .replace("(e.g. press cmd+l, press return, press cmd+shift+t)", "(e.g. press ctrl+l, press enter, press ctrl+shift+t)")
+        .replace(
+            "- Prefer keyboard shortcuts: cmd+space opens Spotlight, cmd+l focuses a browser address bar, "
+            "cmd+t opens a new tab, cmd+tab switches apps.",
+            "- This is Windows. Modifier keys are ctrl, alt, shift and win; never write cmd or option.\n"
+            "- Prefer keyboard shortcuts: press win opens Start search (type an app name, wait 500, press enter), "
+            "ctrl+l focuses a browser address bar, ctrl+t opens a new tab, alt+tab switches apps, "
+            "win+e opens File Explorer, win+d shows the desktop.",
+        )
+        .replace(
+            "- Use app menus by keyboard, never by clicking the menu bar (in drive mode that click is refused): "
+            "press the item's shortcut (cmd+o, cmd+s, cmd+,), or press cmd+shift+/ to search the Help menu, "
+            "type the item name, then press down and return.",
+            "- Use app menus by keyboard where you can: press the item's shortcut (ctrl+o, ctrl+s), or press alt "
+            "to show the menu access keys and press the underlined letters.",
+        )
+    )
+
+
+GRID_NOTE ="coordinates are on a 0-1000 grid over the attached screenshot: 0 0 is top-left, 1000 1000 bottom-right"
 
 POINT_PROMPT = """
 Pointer lane (available in this session):

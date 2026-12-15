@@ -131,9 +131,18 @@ def test_prompt_names_the_grid_only_for_grid_models():
 
 
 def test_prompt_uses_menus_by_keyboard_and_its_keys_parse():
+    import sys
+
+    windows = sys.platform == "win32"
     for space in (PIXELS, NORM1000):
-        assert "never by clicking the menu bar" in system_prompt(space)
-    for line in ("press cmd+shift+/", "press cmd+,", "press down", "press return"):
+        prompt = system_prompt(space)
+        if windows:
+            assert "Use app menus by keyboard" in prompt and "press alt" in prompt
+            assert "cmd+" not in prompt and "Spotlight" not in prompt
+        else:
+            assert "never by clicking the menu bar" in prompt
+    lines = ("press ctrl+s", "press alt", "press win", "press alt+tab") if windows else ("press cmd+shift+/", "press cmd+,")
+    for line in (*lines, "press down", "press return"):
         assert isinstance(parse_line(line), Command), line
 
 

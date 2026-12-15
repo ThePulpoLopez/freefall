@@ -6,6 +6,7 @@ test plays the client.
 
 import asyncio
 import json
+import sys
 from contextlib import asynccontextmanager
 from tempfile import TemporaryDirectory
 
@@ -187,6 +188,8 @@ def test_risk_question_marks_element_text_as_untrusted():
 # ----------------------------------------------------------------- server
 @asynccontextmanager
 async def client(mode="background", target="FixtureApp", decider="local", script=None, monkeypatch=None):
+    if sys.platform == "win32":
+        pytest.skip("unix-socket app transport (no asyncio unix server on Windows)")
     hub = Hub(Config(provider="fake", decider=decider, stt="fake:search"))
     with TemporaryDirectory(dir="/tmp") as tmp:
         path = tmp + "/ws"

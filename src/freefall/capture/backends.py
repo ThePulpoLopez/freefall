@@ -3,7 +3,8 @@
 - ScreenCaptureKit (macOS 14+): SCScreenshotManager with an SCContentFilter
   that can exclude apps by bundle id. The GPU scales to the target size, so a
   5K display costs about the same as a 1280 px one.
-- mss: portable fallback (CGWindowListCreateImage on macOS). Scales on CPU.
+- mss: portable fallback (CGWindowListCreateImage on macOS, GDI BitBlt on
+  Windows, where it is the default). Scales on CPU.
 """
 from __future__ import annotations
 
@@ -127,7 +128,17 @@ class MSSBackend:
 
 
 def make_backend(prefer: str = "auto", exclude_bundle_ids: list[str] | None = None):
+    import sys
+
     errors = []
+    if sys.platform == "win32":
+        # No ScreenCaptureKit: mss (GDI) in physical pixels. Freefall's own
+        # windows hide themselves from capture (SetWindowDisplayAffinity).
+        from ..osplatform import enable_dpi_awareness
+
+        enable_dpi_awareness()
+        if prefer == "auto":
+            prefer = "mss"
     if prefer in ("auto", "sck", "screencapturekit"):
         try:
             return SCKBackend(exclude_bundle_ids)

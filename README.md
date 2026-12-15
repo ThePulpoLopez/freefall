@@ -20,6 +20,8 @@
 
 Freefall is a voice and screen agent for macOS that works with any model: OpenAI, Anthropic, Google Gemini, OpenRouter or a model running on your own machine. It streams your screen and your voice, starts acting while you are still talking, and hands quick judgments to a fast decision model so the big model only plans.
 
+> **Windows fork.** This fork also runs on Windows 10 and 11: tray app, live input, Esc-twice stop, UI Automation and Credential Manager. See **[WINDOWS.md](WINDOWS.md)**: `powershell -ExecutionPolicy Bypass -File scripts\install.ps1`
+
 ## Try it in 60 seconds
 
 You need macOS 14 or later, the Command Line Tools (`xcode-select --install`, no Xcode) and Python 3.11+ or [uv](https://docs.astral.sh/uv/).
@@ -346,7 +348,7 @@ Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 **The app says it cannot find its brain.** Run `make app` in the Freefall folder (it records where the brain lives), then click Retry. `make doctor` explains anything else that is missing.
 
-**Windows or Linux?** Not yet. Freefall is macOS 14 or later.
+**Windows or Linux?** Windows 10 and 11 in this fork: see [WINDOWS.md](WINDOWS.md). Linux: not yet.
 
 ## Roadmap
 

@@ -1,8 +1,15 @@
 """~/.freefall holds the brain's control socket, so it must stay private (0700)."""
 
+import sys
+
 import pytest
 
 from freefall.server import socket_path
+
+# POSIX modes and unix sockets. On Windows ~/.freefall is private through the
+# user profile's ACLs and the control channel is a token-guarded loopback port
+# (test_windows_control.py).
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="POSIX permissions")
 from freefall.tasks import TaskStore
 
 

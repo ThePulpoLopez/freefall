@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import sys
 import time
 from dataclasses import dataclass
 from typing import Awaitable, Callable
@@ -27,7 +28,13 @@ from ..types import Frame
 
 DENY_TEXT = re.compile(
     r"(rm\s+-[a-z]*r[a-z]*f|rm\s+-[a-z]*f[a-z]*r|\bsudo\b|\bmkfs\b|\bdd\s+if=|:\(\)\s*\{|"
-    r"curl[^|]*\|\s*(ba|z)?sh|wget[^|]*\|\s*(ba|z)?sh|\bdiskutil\s+erase|csrutil\s+disable)",
+    r"curl[^|]*\|\s*(ba|z)?sh|wget[^|]*\|\s*(ba|z)?sh|\bdiskutil\s+erase|csrutil\s+disable|"
+    # Windows cmd / PowerShell
+    r"\bformat(\.com)?\s+[a-z]:|\b(rd|rmdir)\s+(/[sq]\s*)*/s|\bdel\s+(/[a-z]\s*)*/s|\berase\s+(/[a-z]\s*)*/s|"
+    r"remove-item\b[^\n]*-recurse|\b(rm|ri|del)\b[^\n]*-recurse[^\n]*-force|"
+    r"\b(iwr|irm|invoke-webrequest|invoke-restmethod|curl|wget)\b[^|\n]*\|\s*(iex|invoke-expression)\b|"
+    r"\bbcdedit\b|\bvssadmin\s+delete|\bcipher\s+/w|\breg\s+delete\s+hklm|\bdiskpart\b|"
+    r"\bset-executionpolicy\s+(unrestricted|bypass)|\bclear-disk\b|\bformat-volume\b|\brunas\b)",
     re.I,
 )
 
@@ -55,6 +62,25 @@ SAFE_COMBOS = [
     {"cmd", "="}, {"cmd", "+"}, {"cmd", "-"}, {"shift", "tab"}, {"cmd", "shift", "tab"}, {"control", "tab"},
     {"control", "shift", "tab"},
 ]
+if sys.platform == "win32":
+    # On Windows "cmd" is the Windows key and app shortcuts use Ctrl. Win+L
+    # locks the PC, so no Win-key combo is in the safe list. The macOS confirm
+    # combos stay too (the brain also serves the Mac app), never fewer.
+    CONFIRM_COMBOS = CONFIRM_COMBOS + [
+        {"shift", "forwarddelete"},  # permanent delete, skips the Recycle Bin
+        {"option", "f4"},  # close the app
+        {"control", "shift", "escape"},  # Task Manager
+        {"control", "option", "forwarddelete"},
+        {"cmd", "l"},  # lock the PC
+        {"cmd", "x"},  # power-user menu (shut down, terminal as admin)
+        {"cmd", "r"},  # Run dialog
+    ]
+    SAFE_COMBOS = [
+        {"control", "l"}, {"control", "t"}, {"control", "f"}, {"control", "c"}, {"control", "a"},
+        {"control", "z"}, {"option", "tab"}, {"control", "shift", "t"}, {"control", "r"}, {"f5"},
+        {"option", "left"}, {"option", "right"}, {"control", "="}, {"control", "+"}, {"control", "-"},
+        {"shift", "tab"}, {"control", "tab"}, {"control", "shift", "tab"}, {"cmd"}, {"cmd", "e"}, {"cmd", "d"},
+    ]
 CHECK_VERBS = {"click", "double", "drag", "type", "press", "el_press", "el_type", "open"}
 # Element commands are gated like the pixel commands they replace: `press #N`
 # like a click (always risk-checked, with the element's role and name in the

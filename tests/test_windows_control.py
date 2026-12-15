@@ -69,12 +69,14 @@ def test_bridge_reads_the_endpoint_or_falls_back(tmp_path):
 def test_windows_serve_and_bridge_end_to_end(monkeypatch, tmp_path):
     import freefall.mcp as mcp
 
+    real_listen = server.listen  # captured before the patch below replaces it
+
     async def run():
         ready = asyncio.get_running_loop().create_future()
 
         @asynccontextmanager
         async def capture_port(*args, **kwargs):
-            async with server.listen(*args, **kwargs) as listener:
+            async with real_listen(*args, **kwargs) as listener:
                 ready.set_result(listener.sockets[0].getsockname()[1])
                 yield listener
 

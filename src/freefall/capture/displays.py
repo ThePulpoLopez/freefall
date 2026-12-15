@@ -1,6 +1,13 @@
-"""Display enumeration and cursor position via Quartz (macOS only)."""
+"""Display enumeration and cursor position.
+
+macOS: Quartz (points, origin top-left of the main display).
+Windows: Win32 monitors in physical pixels (the process is per-monitor DPI
+aware), origin top-left of the primary monitor; scale is 1.0 because one
+coordinate unit is one screen pixel.
+"""
 from __future__ import annotations
 
+from ..osplatform import IS_WINDOWS
 from ..types import DisplayGeometry
 
 
@@ -10,7 +17,46 @@ def _quartz():
     return Quartz
 
 
+def _list_displays_windows() -> list[DisplayGeometry]:
+    import ctypes
+    from ctypes import wintypes
+
+    from ..osplatform import enable_dpi_awareness
+
+    enable_dpi_awareness()
+    user32 = ctypes.windll.user32
+
+    class MONITORINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("rcMonitor", wintypes.RECT), ("rcWork", wintypes.RECT),
+                    ("dwFlags", wintypes.DWORD)]
+
+    found: list[DisplayGeometry] = []
+    proc_t = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HMONITOR, wintypes.HDC, ctypes.POINTER(wintypes.RECT),
+                                wintypes.LPARAM)
+
+    def cb(hmon, _hdc, _rect, _data):
+        info = MONITORINFO()
+        info.cbSize = ctypes.sizeof(MONITORINFO)
+        if user32.GetMonitorInfoW(hmon, ctypes.byref(info)):
+            r = info.rcMonitor
+            found.append(DisplayGeometry(
+                display_id=0,  # numbered below
+                x=float(r.left), y=float(r.top),
+                width_pt=float(r.right - r.left), height_pt=float(r.bottom - r.top),
+                scale=1.0, is_main=bool(info.dwFlags & 1),  # MONITORINFOF_PRIMARY
+            ))
+        return True
+
+    user32.EnumDisplayMonitors(None, None, proc_t(cb), 0)
+    found.sort(key=lambda d: (not d.is_main, d.x, d.y))
+    for i, d in enumerate(found, 1):
+        d.display_id = i  # stable for a run: 1 = primary, then left to right
+    return found
+
+
 def list_displays() -> list[DisplayGeometry]:
+    if IS_WINDOWS:
+        return _list_displays_windows()
     Q = _quartz()
     err, ids, count = Q.CGGetActiveDisplayList(16, None, None)
     if err:
@@ -39,6 +85,16 @@ def list_displays() -> list[DisplayGeometry]:
 
 
 def cursor_position() -> tuple[float, float]:
+    if IS_WINDOWS:
+        import ctypes
+        from ctypes import wintypes
+
+        from ..osplatform import enable_dpi_awareness
+
+        enable_dpi_awareness()
+        p = wintypes.POINT()
+        ctypes.windll.user32.GetCursorPos(ctypes.byref(p))
+        return float(p.x), float(p.y)
     Q = _quartz()
     p = Q.CGEventGetLocation(Q.CGEventCreate(None))
     return float(p.x), float(p.y)
