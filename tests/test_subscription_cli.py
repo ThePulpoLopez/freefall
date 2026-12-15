@@ -122,6 +122,19 @@ def test_codex_cli_explains_a_model_the_plan_lacks(tmp_path, monkeypatch):
         asyncio.run(collect("codex-cli:x"))
 
 
+def test_local_whisper_is_a_keyless_stt(monkeypatch):
+    from freefall.audio import local_whisper
+    from freefall.audio.stt import make_stt
+    from freefall.config import Config
+
+    stt = make_stt("whisper:small", Config())
+    assert stt.name == "whisper:small"
+    monkeypatch.setenv("FREEFALL_VOICE_LANG", "es")
+    assert local_whisper.system_language() == "es"
+    monkeypatch.setenv("FREEFALL_VOICE_LANG", "auto")
+    assert local_whisper.system_language() is None
+
+
 def test_subscriptions_need_no_key():
     from freefall.cli import _key_vendor
 

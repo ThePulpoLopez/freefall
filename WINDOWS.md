@@ -44,7 +44,7 @@ Good to know:
 - **It uses your plan's limits.** Every turn sends a screenshot. Usage is shared with the vendor's chat and coding apps, and when you reach a limit Freefall stops and says so. Claude with `haiku` uses the least.
 - **Speed.** Claude streams its reply: the first command arrives in about 1 s, because Freefall keeps the next process warm. Codex returns the whole reply at once, in about 3 to 5 s per turn.
 - **Gemini with a Google account (Gemini CLI) is not offered.** Since June 2026 Gemini CLI no longer serves personal Google accounts, and its successor (Antigravity CLI) cannot take a screenshot in automatic mode. Use a free AI Studio key instead. On the free tier, Google may use your inputs to improve its products, and human reviewers may read them. Those inputs are screenshots of your screen, so avoid it when private things are visible.
-- **Voice for free:** paste a free Gemini key in Settings ("Gemini key"). Speech to text then uses it instead of OpenAI.
+- **Voice is free and local:** hold Ctrl+Space, speak and release. Whisper turns your speech into text on this PC, so no key is needed and the audio never leaves the computer. Your subscription then gets the text. The first start downloads the model once: large-v3-turbo (about 1.6 GB) on an NVIDIA GPU, which takes about 0.2 s per command, or small (about 0.5 GB) on the CPU, which takes about 3 s. The language follows Windows; set `FREEFALL_VOICE_LANG=es` to force one.
 - The safety checker runs offline (`local`) unless you add an OpenAI API key.
 - Freefall never uses tokens taken from these apps to call private endpoints. That breaks the vendors' terms and gets accounts suspended.
 

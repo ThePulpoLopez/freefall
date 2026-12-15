@@ -3,6 +3,7 @@
   openai:<model>      OpenAI /v1/audio/transcriptions (e.g. gpt-4o-mini-transcribe)
   groq:<model>        any OpenAI-compatible transcription endpoint via base_urls
   gemini:<model>      Google Gemini generateContent with inline WAV audio
+  whisper:<size>      Whisper on this computer, no key (auto, small, large-v3-turbo...)
   fake:<text>         returns fixed text (tests)
 """
 from __future__ import annotations
@@ -131,4 +132,8 @@ def make_stt(spec: str, config: Config) -> STT:
         return OpenAITranscription(model, config.api_key(vendor), config.base_url(vendor), vendor)
     if vendor == "gemini":
         return GeminiTranscription(model, config.api_key("gemini"), config.base_url("gemini"))
+    if vendor in {"whisper", "local"}:
+        from .local_whisper import LocalWhisper
+
+        return LocalWhisper(model)
     raise ValueError(f"unknown STT {spec!r}")

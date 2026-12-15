@@ -46,6 +46,8 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
 }
 $py = Join-Path $root ".venv\Scripts\python.exe"
 $extras = if ($Dev) { "voice,dev" } else { "voice" }
+# Local voice (Whisper) runs much faster on an NVIDIA GPU: add its CUDA libraries.
+if (Get-CimInstance Win32_VideoController | Where-Object { $_.Name -like "*NVIDIA*" }) { $extras += ",gpu" }
 Write-Host "Installing freefall[$extras] (pinned dependencies)"
 & $py -m pip install --quiet --disable-pip-version-check --upgrade pip
 & $py -m pip install --quiet --disable-pip-version-check -e ".[$extras]"

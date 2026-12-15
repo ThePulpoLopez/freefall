@@ -107,7 +107,7 @@ class SettingsDialog(tk.Toplevel):
         self.okey = tk.StringVar()
         ttk.Entry(frm, textvariable=self.okey, show="•", width=40).grid(row=5, column=1, **pad)
         saved = "saved" if get_secret("OPENAI_API_KEY") else "not saved"
-        ttk.Label(frm, foreground="#666", text=f"For voice and the smarter safety checker ({saved}).").grid(
+        ttk.Label(frm, foreground="#666", text=f"Only for the smarter safety checker ({saved}).").grid(
             row=6, column=1, sticky="w", padx=10)
 
         ttk.Label(frm, text="Screen").grid(row=7, column=0, sticky="w", **pad)
@@ -119,13 +119,9 @@ class SettingsDialog(tk.Toplevel):
         ttk.Label(frm, text="Push to talk").grid(row=9, column=0, sticky="w", **pad)
         self.hotkey = tk.StringVar(value=s.get("hotkey", "ctrl+space"))
         ttk.Entry(frm, textvariable=self.hotkey, width=20).grid(row=9, column=1, sticky="w", **pad)
-
-        ttk.Label(frm, text="Gemini key (optional)").grid(row=10, column=0, sticky="w", **pad)
-        self.gkey = tk.StringVar()
-        ttk.Entry(frm, textvariable=self.gkey, show="•", width=40).grid(row=10, column=1, **pad)
-        gsaved = "saved" if get_secret("GEMINI_API_KEY") else "not saved"
-        ttk.Label(frm, foreground="#666", text=f"Free at aistudio.google.com: voice to text at no cost ({gsaved}).").grid(
-            row=11, column=1, sticky="w", padx=10)
+        ttk.Label(frm, foreground="#666", text="Hold it, speak, release. Speech is turned into text on this PC "
+                                               "(Whisper): no key, the audio never leaves it.").grid(
+            row=10, column=1, sticky="w", padx=10)
 
         btns = ttk.Frame(frm)
         btns.grid(row=12, column=0, columnspan=3, sticky="e", pady=(12, 0))
@@ -211,10 +207,7 @@ class SettingsDialog(tk.Toplevel):
             if self.key.get().strip() and KEY_FOR.get(p):
                 set_secret(KEY_FOR[p], self.key.get().strip())
             if self.okey.get().strip():
-                set_secret("OPENAI_API_KEY", self.okey.get().strip())
-            if self.gkey.get().strip():
-                set_secret("GEMINI_API_KEY", self.gkey.get().strip())
-        except (ValueError, OSError) as exc:
+                set_secret("OPENAI_API_KEY", self.okey.get().strip())        except (ValueError, OSError) as exc:
             messagebox.showerror("Freefall", str(exc), parent=self)
             return
         if p in SUBSCRIPTIONS and not s.get("subscription_ok"):
@@ -367,11 +360,11 @@ class FreefallApp:
         self._refresh_header()
 
     # --------------------------------------------------------------- tasks
-    def start_task(self, voice_file: str | None = None) -> None:
+    def start_task(self, voice_file: str | None = None, spoken: str | None = None) -> None:
         if self.run is not None and self.run.running:
             self.write("A task is already running. Stop it first.", "warn")
             return
-        text = self.task.get().strip()
+        text = spoken or self.task.get().strip()
         if not text and not voice_file:
             return
         try:
@@ -379,7 +372,7 @@ class FreefallApp:
         except (ValueError, OSError) as exc:
             self.write(f"Cannot start: {exc}", "warn")
             return
-        self.write(f"\n> {'(voice)' if voice_file else text}", "me")
+        self.write(f"\n> {'(voice)' if voice_file else ('🎤 ' + text if spoken else text)}", "me")
         self.run_btn.state(["disabled"])
         self.stop_btn.state(["!disabled"])
         if self.settings.get("live"):
@@ -460,12 +453,56 @@ class FreefallApp:
             if self.ptt and self.ptt.error:
                 self.write(self.ptt.error, "warn")
             return
-        if not any(get_secret(k) or os.environ.get(k) for k in ("OPENAI_API_KEY", "GEMINI_API_KEY")):
-            self.write("Voice needs speech to text: paste a free Gemini API key (aistudio.google.com) or an "
-                       "OpenAI key in Settings.", "warn")
-            os.unlink(path)
+        stt = (self.settings.get("stt") or "").strip()
+        if stt and not stt.startswith(("whisper", "local")):
+            self.start_task(voice_file=path)  # a cloud speech-to-text chosen in settings.json
             return
-        self.start_task(voice_file=path)
+        # Default: Whisper on this PC. No key, the audio never leaves the computer.
+        self.write("transcribing...", "dim")
+
+        def work():
+            from ..audio import local_whisper
+
+            try:
+                text = local_whisper.transcribe_wav(path, (stt.split(":", 1) + ["auto"])[1] or "auto")
+                error = None
+            except Exception as exc:
+                text, error = "", str(exc)
+            finally:
+                try:
+                    os.unlink(path)
+                except OSError:
+                    pass
+
+            def done():
+                if error:
+                    self.write(f"Voice: {error}", "warn")
+                elif not text:
+                    self.write("Didn't catch that. Hold the hotkey while you speak.", "dim")
+                else:
+                    self.start_task(spoken=text)
+
+            self.later(done)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _preload_voice(self) -> None:
+        """Load Whisper in the background so the first spoken command is quick."""
+        stt = (self.settings.get("stt") or "").strip()
+        if stt and not stt.startswith(("whisper", "local")):
+            return
+
+        def work():
+            from ..audio import local_whisper
+
+            try:
+                _, where = local_whisper.load((stt.split(":", 1) + ["auto"])[1] or "auto")
+                msg, tag = f"Voice ready: Whisper {where}, on this PC. Hold {self.settings.get('hotkey', 'ctrl+space')} and speak.", "dim"
+            except Exception as exc:
+                msg, tag = f"Voice off: {exc}", "warn"
+            self.later(lambda: self.write(msg, tag))
+
+        threading.Thread(target=work, daemon=True).start()
 
     # ----------------------------------------------------------------- tray
     def _tray(self) -> None:
@@ -504,6 +541,7 @@ class FreefallApp:
     def main(self) -> None:
         self._tray()
         self._start_ptt()
+        self._preload_voice()
         self.write(f"Freefall {__version__} for Windows. Dry run: nothing is clicked or typed.", "dim")
         if self.settings.get("provider", "demo") == "demo":
             self.write("Using the Demo model. Open Settings to pick a real model and paste its key.", "dim")
