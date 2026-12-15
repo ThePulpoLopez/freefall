@@ -28,6 +28,11 @@ VENDORS: dict[str, str] = {
     "lmstudio": "openai_compatible",
     "vllm": "openai_compatible",
     "fake": "fake",
+    # Subscriptions through the vendors' own CLIs (personal use, no API key):
+    "claude-cli": "claude_cli",
+    "claude-sub": "claude_cli",
+    "codex-cli": "codex_cli",
+    "chatgpt": "codex_cli",
 }
 
 

@@ -34,6 +34,9 @@ DEFAULT_MODELS = {
     "gemini": DEFAULT_PING_MODELS["gemini"].split(":", 1)[1],
     "local": "",
     "demo": "demo",
+    # Subscriptions (no API key): models the plans offer through the vendors' CLIs
+    "claude-sub": "haiku",
+    "chatgpt-sub": "gpt-6-luna",
 }
 
 
@@ -60,7 +63,8 @@ def build_command(settings: dict, task: str | None, live: bool, voice_file: str 
     spec = provider_spec(settings)
     env = dict(os.environ)
     supplied = []
-    accounts = {KEY_ENV_FOR.get(APP_PROVIDERS.get((settings.get("provider") or "").lower(), "")), "OPENAI_API_KEY"}
+    accounts = {KEY_ENV_FOR.get(APP_PROVIDERS.get((settings.get("provider") or "").lower(), "")), "OPENAI_API_KEY",
+                "GEMINI_API_KEY"}
     for account in sorted(a for a in accounts if a):
         value = get_secret(account)
         if value:
@@ -73,8 +77,10 @@ def build_command(settings: dict, task: str | None, live: bool, voice_file: str 
     argv = [child_python(), "-m", "freefall.cli", "run", "--provider", spec, "--decider", decider]
     if settings.get("display"):
         argv += ["--display", str(int(settings["display"]))]
-    if settings.get("stt"):
-        argv += ["--stt", settings["stt"]]
+    stt = settings.get("stt") or ("" if "OPENAI_API_KEY" in supplied else
+                                  "gemini:gemini-3.5-flash-lite" if "GEMINI_API_KEY" in supplied else "")
+    if stt:
+        argv += ["--stt", stt]  # a free Gemini API key works for speech to text
     if voice_file:
         argv += ["--voice-file", voice_file]
     else:

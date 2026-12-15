@@ -24,11 +24,19 @@ from ..osplatform import enable_dpi_awareness
 from ..winstore import app_dir, get_secret, load_settings, save_settings, set_secret
 from .runner import CREATE_NO_WINDOW, DEFAULT_MODELS, TaskRun, build_command, child_python, provider_spec
 
-PROVIDERS = ["demo", "openrouter", "openai", "anthropic", "gemini", "local"]
+PROVIDERS = ["demo", "claude-sub", "chatgpt-sub", "openrouter", "openai", "anthropic", "gemini",
+             "local"]
 PROVIDER_LABELS = {
-    "demo": "Demo (scripted, no key)", "openrouter": "OpenRouter (one key, many models)", "openai": "OpenAI",
-    "anthropic": "Anthropic", "gemini": "Google Gemini", "local": "Local (Ollama)",
+    "demo": "Demo (scripted, no key)",
+    "claude-sub": "Claude subscription (Pro/Max, via Claude Code)",
+    "chatgpt-sub": "ChatGPT subscription (Plus/Pro, via Codex)",
+    "openrouter": "OpenRouter API key (one key, many models)", "openai": "OpenAI API key",
+    "anthropic": "Anthropic API key", "gemini": "Google Gemini API key (free tier available)",
+    "local": "Local (Ollama)",
 }
+SUBSCRIPTIONS = {"claude-sub": "claude-cli", "chatgpt-sub": "codex-cli"}
+MODEL_HINTS = {"claude-sub": "haiku (fastest), sonnet or opus", "chatgpt-sub": "a model your plan offers in Codex",
+               "gemini": "free tier: Google may use the screenshots to improve its products"}
 KEY_FOR = {"openrouter": "OPENROUTER_API_KEY", "openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY",
            "gemini": "GEMINI_API_KEY"}
 WDA_EXCLUDEFROMCAPTURE = 0x11
@@ -89,8 +97,11 @@ class SettingsDialog(tk.Toplevel):
         self.key = tk.StringVar()
         self.key_entry = ttk.Entry(frm, textvariable=self.key, show="•", width=40)
         self.key_entry.grid(row=3, column=1, **pad)
-        self.key_hint = ttk.Label(frm, foreground="#666")
+        self.key_hint = ttk.Label(frm, foreground="#666", wraplength=420, justify="left")
         self.key_hint.grid(row=4, column=1, sticky="w", padx=10)
+        self.signin = ttk.Button(frm, text="Sign in...", command=self._sign_in)
+        self.signin.grid(row=3, column=2, padx=(0, 10))
+        self.signin.grid_remove()
 
         ttk.Label(frm, text="OpenAI key (optional)").grid(row=5, column=0, sticky="w", **pad)
         self.okey = tk.StringVar()
@@ -109,8 +120,15 @@ class SettingsDialog(tk.Toplevel):
         self.hotkey = tk.StringVar(value=s.get("hotkey", "ctrl+space"))
         ttk.Entry(frm, textvariable=self.hotkey, width=20).grid(row=9, column=1, sticky="w", **pad)
 
+        ttk.Label(frm, text="Gemini key (optional)").grid(row=10, column=0, sticky="w", **pad)
+        self.gkey = tk.StringVar()
+        ttk.Entry(frm, textvariable=self.gkey, show="•", width=40).grid(row=10, column=1, **pad)
+        gsaved = "saved" if get_secret("GEMINI_API_KEY") else "not saved"
+        ttk.Label(frm, foreground="#666", text=f"Free at aistudio.google.com: voice to text at no cost ({gsaved}).").grid(
+            row=11, column=1, sticky="w", padx=10)
+
         btns = ttk.Frame(frm)
-        btns.grid(row=10, column=0, columnspan=2, sticky="e", pady=(12, 0))
+        btns.grid(row=12, column=0, columnspan=3, sticky="e", pady=(12, 0))
         ttk.Button(btns, text="Cancel", command=self.destroy).pack(side="right", padx=4)
         ttk.Button(btns, text="Save", command=self._save).pack(side="right", padx=4)
         self._refresh()
@@ -123,9 +141,17 @@ class SettingsDialog(tk.Toplevel):
     def _refresh(self) -> None:
         p = self._provider()
         default = DEFAULT_MODELS.get(p, "")
-        self.model_hint.config(text=("Default: " + default) if default and p != "demo" else
-                               ("Required, e.g. qwen3-vl" if p == "local" else ""))
+        hint = ("Default: " + default) if default and p != "demo" else ("Required, e.g. qwen3-vl" if p == "local" else "")
+        if p in MODEL_HINTS:
+            hint += f" ({MODEL_HINTS[p]})"
+        self.model_hint.config(text=hint)
         account = KEY_FOR.get(p)
+        self.signin.grid_remove()
+        if p in SUBSCRIPTIONS:
+            self.key_entry.state(["disabled"])
+            self.key_hint.config(text="No API key: uses your subscription. Checking sign-in...")
+            self._check_subscription(p)
+            return
         if account:
             self.key_entry.state(["!disabled"])
             have = get_secret(account) is not None
@@ -134,6 +160,43 @@ class SettingsDialog(tk.Toplevel):
         else:
             self.key_entry.state(["disabled"])
             self.key_hint.config(text="No key needed.")
+
+    def _check_subscription(self, p: str) -> None:
+        def work():
+            from ..providers import subscriptions
+
+            vendor = SUBSCRIPTIONS[p]
+            status, fix = dict((v, (s, f)) for v, s, f in subscriptions.all_status()).get(
+                vendor, ("not available in this build", None))
+
+            def show():
+                if not self.winfo_exists() or self._provider() != p:
+                    return
+                self.key_hint.config(text=f"No API key: uses your subscription. {status}."
+                                          + (f"\n{fix}" if fix else ""))
+                if fix and "not installed" not in status:
+                    self.signin.grid()
+
+            self.app.later(show)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _sign_in(self) -> None:
+        """Open a console with the vendor's own sign-in; the CLI keeps the login."""
+        from ..providers.claude_cli import claude_path
+        from ..providers.codex_cli import codex_path
+
+        p = self._provider()
+        try:
+            if p == "claude-sub":
+                argv = [claude_path(), "/login"]
+            else:
+                argv = [codex_path(), "login"]
+        except Exception as exc:
+            messagebox.showerror("Freefall", str(exc), parent=self)
+            return
+        subprocess.Popen(argv, creationflags=0x00000010)  # CREATE_NEW_CONSOLE
+        self.key_hint.config(text="Finish signing in in the new window, then reopen Settings.")
 
     def _save(self) -> None:
         p = self._provider()
@@ -149,9 +212,19 @@ class SettingsDialog(tk.Toplevel):
                 set_secret(KEY_FOR[p], self.key.get().strip())
             if self.okey.get().strip():
                 set_secret("OPENAI_API_KEY", self.okey.get().strip())
+            if self.gkey.get().strip():
+                set_secret("GEMINI_API_KEY", self.gkey.get().strip())
         except (ValueError, OSError) as exc:
             messagebox.showerror("Freefall", str(exc), parent=self)
             return
+        if p in SUBSCRIPTIONS and not s.get("subscription_ok"):
+            messagebox.showinfo(
+                "Freefall: subscription",
+                "This uses your own subscription through the vendor's official app, signed in with your account. "
+                "It is for your personal use: do not share this setup with others.\n\nEvery turn sends a "
+                "screenshot, so it uses your plan's limits (shared with the vendor's chat and coding apps). "
+                "Freefall never reads or copies your login.", parent=self)
+            s["subscription_ok"] = True
         self.app.apply_settings(s)
         self.destroy()
 
@@ -387,8 +460,9 @@ class FreefallApp:
             if self.ptt and self.ptt.error:
                 self.write(self.ptt.error, "warn")
             return
-        if not get_secret("OPENAI_API_KEY") and not os.environ.get("OPENAI_API_KEY"):
-            self.write("Voice needs an OpenAI key for speech to text (Settings > OpenAI key).", "warn")
+        if not any(get_secret(k) or os.environ.get(k) for k in ("OPENAI_API_KEY", "GEMINI_API_KEY")):
+            self.write("Voice needs speech to text: paste a free Gemini API key (aistudio.google.com) or an "
+                       "OpenAI key in Settings.", "warn")
             os.unlink(path)
             return
         self.start_task(voice_file=path)

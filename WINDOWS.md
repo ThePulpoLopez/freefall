@@ -27,6 +27,27 @@ Start **Freefall** from the Start menu (or `.venv\Scripts\freefall-tray.exe`). A
 - Freefall's own windows are **hidden from screen capture**, so the model never sees them.
 - Run logs go to `%APPDATA%\Freefall\runs` (tray menu: *Open logs folder*).
 
+## Use your subscription instead of an API key
+
+You can run Freefall on the plan you already pay for, with no API billing. Freefall starts the vendor's own official app in the background. That app is signed in with your account. Freefall never reads, copies or forwards your login.
+
+| In Settings | What you need | Model names |
+|---|---|---|
+| **Claude subscription** (Pro/Max) | Claude Code signed in with your Claude account: `irm https://claude.ai/install.ps1 \| iex`, then run `claude` once | `haiku` (default, fastest), `sonnet`, `opus` |
+| **ChatGPT subscription** (Plus/Pro) | The Codex app or CLI signed in with ChatGPT (`codex login`) | a model your plan offers in Codex, e.g. `gpt-6-luna` (default) |
+| **Google Gemini API key**, free tier | A free key from [aistudio.google.com](https://aistudio.google.com) | `gemini-3.1-flash-lite` (default) |
+
+Command line: `--provider claude-cli:haiku`, `--provider codex-cli:gpt-6-luna`. `freefall doctor` shows whether each one is installed and signed in, and the Settings window has a **Sign in...** button.
+
+Good to know:
+- **Personal use only.** The vendors allow you to use your own subscription in their official apps, and that is what Freefall drives. Do not share this setup or run it for other people. A shared or hosted Freefall must use API keys.
+- **It uses your plan's limits.** Every turn sends a screenshot. Usage is shared with the vendor's chat and coding apps, and when you reach a limit Freefall stops and says so. Claude with `haiku` uses the least.
+- **Speed.** Claude streams its reply: the first command arrives in about 1 s, because Freefall keeps the next process warm. Codex returns the whole reply at once, in about 3 to 5 s per turn.
+- **Gemini with a Google account (Gemini CLI) is not offered.** Since June 2026 Gemini CLI no longer serves personal Google accounts, and its successor (Antigravity CLI) cannot take a screenshot in automatic mode. Use a free AI Studio key instead. On the free tier, Google may use your inputs to improve its products, and human reviewers may read them. Those inputs are screenshots of your screen, so avoid it when private things are visible.
+- **Voice for free:** paste a free Gemini key in Settings ("Gemini key"). Speech to text then uses it instead of OpenAI.
+- The safety checker runs offline (`local`) unless you add an OpenAI API key.
+- Freefall never uses tokens taken from these apps to call private endpoints. That breaks the vendors' terms and gets accounts suspended.
+
 ## Command line
 
 Everything in the main README works the same; use PowerShell syntax for environment variables:

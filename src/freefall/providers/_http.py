@@ -38,6 +38,12 @@ async def aclose_all() -> None:
     loop = asyncio.get_running_loop()
     for key in [k for k, (owner, _) in _clients.items() if owner is loop]:
         await _clients.pop(key)[1].aclose()
+    # Subscription CLIs keep a warm process for the next turn: stop them too.
+    import sys
+
+    cli = sys.modules.get(f"{__package__}.claude_cli")
+    if cli is not None:
+        await cli.stop_spares()
 
 
 def _safe_error_text(body: bytes, limit: int = 400) -> str:

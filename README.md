@@ -258,6 +258,8 @@ Run `freefall serve` with the app connected and the MCP server drives the app th
 | `openai:<model>` | OpenAI Responses API, streamed |
 | `openai-realtime:<model>` | OpenAI Realtime over WebSocket |
 | `anthropic:<model>` | Anthropic Messages API, streamed |
+| `claude-cli:<model>` | Your Claude Pro/Max subscription through the official Claude Code CLI, streamed, no API key (personal use; see [WINDOWS.md](WINDOWS.md)) |
+| `codex-cli:<model>` | Your ChatGPT Plus/Pro subscription through the official Codex CLI, no API key (personal use) |
 | `gemini:<model>` | Google Gemini, streamed |
 | `gemini-live:<model>` | Gemini Live API (audio and frames in) |
 | `gemini-computer-use:<model>` | Gemini Computer Use, actions converted to commands |

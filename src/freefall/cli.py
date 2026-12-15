@@ -49,11 +49,15 @@ def _config_from_args(args) -> Config:
     return cfg
 
 
+SUBSCRIPTION_VENDORS = {"claude-cli", "claude-sub", "codex-cli", "chatgpt"}
+
+
 def _key_vendor(spec: str) -> str | None:
     """The vendor whose key a spec needs (None = no key needed)."""
     vendor, rest = split_spec(spec)
-    if vendor in {"local", "heuristic", "none", "fake", "ollama", "lmstudio", "vllm", "openai-compatible"}:
-        return None
+    if vendor in {"local", "heuristic", "none", "fake", "ollama", "lmstudio", "vllm", "openai-compatible"} \
+            or vendor in SUBSCRIPTION_VENDORS:
+        return None  # no key: a local server, or a subscription signed in through the vendor's CLI
     if vendor == "structured":
         return _key_vendor(rest)
     if vendor in {"jev", "typesafe"} and rest.startswith("openrouter:"):
@@ -218,7 +222,9 @@ KEY_ENV_FOR = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "ge
 # only the brain the app starts, as that process's environment.
 APP_ID = "ai.freefall.app"
 APP_PROVIDERS = {"openrouter": "openrouter", "openai": "openai", "anthropic": "anthropic", "gemini": "gemini",
-                 "local": "ollama", "demo": "fake"}
+                 "local": "ollama", "demo": "fake",
+                 # Windows tray app: subscriptions through the vendors' CLIs
+                 "claude-sub": "claude-cli", "chatgpt-sub": "codex-cli"}
 # Set by Freefall.app on the brain it starts: the key env var names it supplied
 # from the Keychain (names only, never values). Present = the app started us.
 APP_KEYS_ENV = "FREEFALL_APP_KEYS"
@@ -336,7 +342,7 @@ def doctor_fixes(perms: list[tuple[str, str, str]], key_vendors: set[str], local
                      f"{host_app}, then quit and reopen it. Shortcut: "
                      f"open 'x-apple.systempreferences:com.apple.preference.security?{pane}'")
     vendor, _ = split_spec(cfg.provider)
-    usable = bool(key_vendors) or bool(local_up)
+    usable = bool(key_vendors) or bool(local_up) or vendor in SUBSCRIPTION_VENDORS
     if not usable:
         setkey = "$env:OPENROUTER_API_KEY='...'" if IS_WINDOWS else "export OPENROUTER_API_KEY=..."
         fixes.append("No model is reachable: no API key in the environment and no local server running. Pick one: "
@@ -419,6 +425,18 @@ def cmd_doctor(args) -> int:
         src = cfg.api_key_source(vendor)
         status = f"found in ${src}" if src else "missing (" + " | ".join(cfg.key_envs.get(vendor, [])) + ")"
         print(f"  {vendor:<18} {status}")
+    print("\nSubscriptions (vendor CLIs signed in with your own account, no API key; personal use):")
+    sub_fixes = []
+    try:
+        from .providers.subscriptions import all_status
+
+        for vendor, status, fix in all_status():
+            print(f"  {vendor:<18} {status}")
+            if fix and split_spec(cfg.provider)[0] in {vendor, {"claude-cli": "claude-sub",
+                                                                "codex-cli": "chatgpt"}.get(vendor)}:
+                sub_fixes.append(fix)
+    except Exception as exc:
+        print(f"  could not check: {type(exc).__name__}")
     print("\nLocal OpenAI-compatible servers:")
     local = asyncio.run(_local_servers(cfg))
     for vendor, status in local:
@@ -439,7 +457,7 @@ def cmd_doctor(args) -> int:
     print(f"Pointer lane: {point_line}")
     keys = {v for v in KEY_ENV_FOR if cfg.api_key(v)}
     up = {v for v, s in local if s.startswith("reachable")}
-    fixes = doctor_fixes(perms, keys, up, cfg, _host_app())
+    fixes = doctor_fixes(perms, keys, up, cfg, _host_app()) + sub_fixes
     if point_fix:
         fixes.append(point_fix)
     for note in doctor_notes(cfg):
