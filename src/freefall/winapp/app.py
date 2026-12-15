@@ -207,7 +207,8 @@ class SettingsDialog(tk.Toplevel):
             if self.key.get().strip() and KEY_FOR.get(p):
                 set_secret(KEY_FOR[p], self.key.get().strip())
             if self.okey.get().strip():
-                set_secret("OPENAI_API_KEY", self.okey.get().strip())        except (ValueError, OSError) as exc:
+                set_secret("OPENAI_API_KEY", self.okey.get().strip())
+        except (ValueError, OSError) as exc:
             messagebox.showerror("Freefall", str(exc), parent=self)
             return
         if p in SUBSCRIPTIONS and not s.get("subscription_ok"):

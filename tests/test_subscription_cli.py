@@ -135,6 +135,13 @@ def test_local_whisper_is_a_keyless_stt(monkeypatch):
     assert local_whisper.system_language() is None
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows tray app")
+def test_tray_app_imports():
+    import freefall.winapp.app as app
+
+    assert "claude-sub" in app.PROVIDERS
+
+
 def test_subscriptions_need_no_key():
     from freefall.cli import _key_vendor
 
